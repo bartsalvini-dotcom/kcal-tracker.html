@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Kcal Tracker</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; }
+        h1 { text-align: center; color: #333; }
+        .profile { margin-bottom: 25px; display: flex; gap: 15px; flex-wrap: wrap; }
+        .profile label { margin-right: 8px; min-width: 100px; }
+        input, select, button { padding: 8px; width: 100%; max-width: 200px; }
+        form { display: flex; gap: 10px; margin-bottom: 25px; flex-wrap: wrap; }
+        .form-row { display: flex; gap: 10px; align-items: center; width: 100%; margin-bottom: 8px; }
+        button { background: #4CAF50; color: white; border: none; cursor: pointer; width: auto; padding: 8px 20px; }
+        #totalKcal, #bmiResult, #bmrResult { text-align: center; font-size: 1.1em; margin-top: 15px; }
+        .metric-section { background-color: #f5f5f5; padding: 12px; border-radius: 4px; margin-bottom: 20px; }
+        canvas { max-height: 300px; margin-top: 15px; }
+    </style>
+</head>
+<body>
+    <h1>Simple Kcal Tracker</h1>
+    
+    <!-- Profile Information Section -->
+    <div class="profile">
+        <label for="weight">Weight (kg): <input type="number" min="0" id="weight"></label>
+        <label for="height">Height (cm): <input type="number" min="0" id="height"></label>
+        <label for="age">Age: <input type="number" min="18" id="age"></label>
+        <label for="gender">Gender:
+            <select id="gender">
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+            </select>
+        </label>
+        <button onclick="calculateMetrics()">Calculate</button>
+    </div>
+
+    <!-- Metrics Display -->
+    <div class="metric-section">
+        <div id="bmiResult"></div>
+        <div id="bmrResult"></div>
+    </div>
+
+    <!-- Food Entry Form with Category -->
+    <form id="foodForm">
+        <div class="form-row">
+            <input type="text" placeholder="Food name" required>
+            <input type="number" min="0" placeholder="Calories" required>
+            <select id="category" style="width: 150px;">
+                <option value="Breakfast">Breakfast</option>
+                <option value="Lunch">Lunch</option>
+                <option value="Dinner">Dinner</option>
+                <option value="Snack">Snack</option>
+            </select>
+            <button type="submit">Add</button>
+        </div>
+    </form>
+
+    <div id="totalKcal">Total: 0 kcal</div>
+    <canvas id="calorieChart"></canvas>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Load profile data
+            const profile = JSON.parse(localStorage.getItem('kcalTrackerProfile'));
+            if (profile) {
+                document.getElementById('weight').value = profile.weight;
+                document.getElementById('height').value = profile.height;
+                document.getElementById('age').value = profile.age;
+                document.getElementById('gender').value = profile.gender;
+                calculateMetrics();
+            }
+
+            // Load entries and render chart
+            const entries = JSON.parse(localStorage.getItem('kcalEntries')) || [];
+            updateTotal(entries);
+            renderChart(entries);
+        });
+
+        function calculateMetrics() {
+            const weight = parseFloat(document.getElementById('weight').value);
+            const height = parseFloat(document.getElementById('height').value);
+            const age = parseInt(document.getElementById('age').value);
+            const gender = document.getElementById('gender').value;
+
+            if (isNaN(weight) || isNaN(height) || isNaN(age)) {
+                alert('Please fill all profile fields');
+                return;
+            }
+
+            // Calculate BMI
+            const bmi = weight / Math.pow(height/100, 2);
+            document.getElementById('bmiResult').textContent = `BMI: ${bmi.toFixed(2)} (${getBMICategory(bmi)})`;
+
+            // Calculate BMR
+            let bmr;
+            if (gender === 'male') {
+                bmr = 10 * weight + 6.25 * height - 5 * age + 5;
+            } else {
+                bmr = 10 * weight + 6.25 * height - 5 * age - 161;
+            }
+            document.getElementById('bmrResult').textContent = `BMR: ${Math.round(bmr)} kcal/day`;
+
+            // Save profile to localStorage
+            const profileData = {weight, height, age, gender};
+            localStorage.setItem('kcalTrackerProfile', JSON.stringify(profileData));
+        }
+
+        function getBMICategory(bmi) {
+            if (bmi < 18.5) return 'Underweight';
+            else if (bmi <= 24.9) return 'Normal weight';
+            else if (bmi <= 29.9) return 'Overweight';
+            else return 'Obesity';
+        }
+
+        document.getElementById('foodForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const food = this.elements[0].value;
+            let calories = parseInt(this.elements[1].value);
+            const category = this.elements[2].value;
+
+            if (isNaN(calories)) return;
+
+            // Load existing entries or initialize empty array
+            let entries = JSON.parse(localStorage.getItem('kcalEntries')) || [];
+            entries.push({ name: food, calories, category });
+            localStorage.setItem('kcalEntries', JSON.stringify(entries));
+
+            // Update total and chart
+            updateTotal(entries);
+            renderChart(entries);
+            this.reset();
+        });
+
+        function updateTotal(entries) {
+            const currentTotal = entries.reduce((sum, entry) => sum + entry.calories, 0);
+            document.getElementById('totalKcal').textContent = `Total: ${currentTotal} kcal`;
+        }
+
+        function renderChart(entries) {
+            if (entries.length === 0) {
+                const chartContainer = document.getElementById('calorieChart');
+                if (chartContainer && chartContainer.chart) {
+                    chartContainer.chart.destroy();
+                }
+                return;
+            }
+
+            // Group entries by category
+            const categoryData = {};
+            entries.forEach(entry => {
+                categoryData[entry.category] = (categoryData[entry.category] || 0) + entry.calories;
+            });
+
+            // Prepare data for Chart.js
+            const labels = Object.keys(categoryData);
+            const values = Object.values(categoryData);
+
+            const ctx = document.getElementById('calorieChart').getContext('2d');
+            if (document.getElementById('calorieChart').chart) {
+                document.getElementById('calorieChart').chart.destroy();
+            }
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Calories by Meal Category',
+                        data: values,
+                        backgroundColor: [
+                            '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: true }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
